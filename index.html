@@ -89,6 +89,14 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .tpmk svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
 .legend .lh{color:var(--tx);font-weight:700;margin:7px 0 3px}
 .legend svg{vertical-align:-2px;margin-right:4px}
+.photobtn label{display:block;background:var(--pan2);border:1px dashed var(--br);color:var(--mut);border-radius:10px;padding:11px;text-align:center;font-size:14px;cursor:pointer}
+.photothumb{position:relative;margin-top:8px;display:none}
+.photothumb.on{display:block}
+.photothumb img{width:100%;max-height:220px;object-fit:cover;border-radius:10px;border:1px solid var(--br);display:block}
+.photothumb .rm{position:absolute;top:6px;right:6px;background:#0b1016cc;color:#fff;border:0;border-radius:50%;width:28px;height:28px;font-size:17px;line-height:1;cursor:pointer}
+.pop img.popimg{width:100%;border-radius:8px;margin-top:6px;display:block}
+.exprow{display:flex;gap:8px;margin-bottom:10px}
+.exprow button{flex:1;margin:0;background:transparent;border:1px solid var(--br);color:var(--tx);border-radius:10px;padding:11px 6px;font-size:13px;font-weight:600;cursor:pointer}
 </style>
 </head>
 <body>
@@ -182,6 +190,12 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
     </div>
     <div class="fld"><label>Адрес / ориентир</label><input id="fAddr" placeholder="ул. …, двор, ориентир"></div>
     <div class="fld"><label>Примечание</label><textarea id="fNote" placeholder="Дефекты, замечания, что проверить"></textarea></div>
+    <div class="fld photobtn">
+      <label>Фото объекта</label>
+      <label for="fPhoto" style="margin-top:5px">📷 Снять или выбрать фото</label>
+      <input id="fPhoto" type="file" accept="image/*" capture="environment" hidden>
+      <div class="photothumb" id="fPhotoThumb"><img id="fPhotoImg" alt=""><button type="button" class="rm" id="fPhotoRm">×</button></div>
+    </div>
     <button class="bbtn" id="fSave">Сохранить ТП</button>
     <button class="bbtn sec" id="fDel" hidden>Удалить ТП</button>
   </div>
@@ -232,6 +246,10 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
     <button class="gidx" id="listX">×</button>
     <h2>Все ТП · Тараз</h2>
     <p class="sub" id="listSub">—</p>
+    <div class="exprow">
+      <button id="expCsv">⬇ Excel (CSV)</button>
+      <button id="expGeo">⬇ GeoJSON (ArcGIS/QGIS)</button>
+    </div>
     <input class="search" id="lq" placeholder="Поиск по номеру, адресу, бригаде">
     <div id="lrows"></div>
   </div>
@@ -316,6 +334,7 @@ var items={}, markers={}, addMode=false, editId=null, pickLL=null, inApp=false, 
 var role={reg:'Бригадир'};
 var pend={type:'ТП',status:'в работе'};
 var lineMode=false, linePts=[], tempLine=null, lepItems={}, lepMarkers={}, satOn=false;
+var formPhoto=null, formPhotoChanged=false;
 
 /* ---- storage abstraction (online db  OR  localStorage fallback) ---- */
 var LS={
@@ -336,7 +355,7 @@ function saveItem(o){
   else { LS.put(o.id,o); }
 }
 function deleteItem(id){
-  delete items[id]; render();
+  delete items[id]; render(); delPhoto(id);
   if(online&&db&&canWrite){ db.collection('tp').doc(id).delete().catch(function(e){alert('Не удалено: '+(e&&e.message||e))}); }
   else { LS.del(id); }
 }
@@ -371,6 +390,7 @@ function popupHtml(id){
     (t.addr?'<div class="pr">'+esc(t.addr)+'</div>':'')+
     (t.note?'<div class="pr">'+esc(t.note)+'</div>':'')+
     '<div class="pr" style="color:#667">'+esc(t.byName||'')+(t.ts?' · '+new Date(t.ts).toLocaleDateString('ru-RU'):'')+'</div>';
+  if(t.hasPhoto) h+='<div class="popphoto"><span class="pr" style="color:#889">Загрузка фото…</span></div>';
   if(mine) h+='<div class="pa"><button data-ed="'+id+'">Изменить</button><button class="del" data-dl="'+id+'">Удалить</button></div>';
   h+='</div>'; return h;
 }
@@ -383,6 +403,7 @@ function openPopup(id){
     var ed=c.querySelector('[data-ed]'),dl=c.querySelector('[data-dl]');
     if(ed)ed.onclick=function(){map.closePopup();openForm(id)};
     if(dl)dl.onclick=function(){if(confirm('Удалить '+(t.no||'ТП')+'?')){deleteItem(id);map.closePopup();}};
+    if(t.hasPhoto){ var ph=c.querySelector('.popphoto'); if(ph) loadPhoto(id,function(d){ ph.innerHTML = d?'<img class="popimg" src="'+d+'">':'<span class="pr" style="color:#889">Фото недоступно</span>'; }); }
   },30);
 }
 
@@ -404,6 +425,8 @@ function openForm(id){
   segPick('fType',t?(t.type||'ТП'):'ТП');
   segPick('fStatus',t?(t.status||'в работе'):'в работе');
   pickLL=ll;
+  formPhoto=null; formPhotoChanged=false; showFormPhoto(null); try{$('fPhoto').value=''}catch(e){}
+  if(id && t && t.hasPhoto){ loadPhoto(id,function(d){ if(d && editId===id){ formPhoto=d; showFormPhoto(d); } }); }
   show('form');
 }
 function saveForm(){
@@ -413,8 +436,10 @@ function saveForm(){
   o.no=$('fNo').value.trim(); o.addr=$('fAddr').value.trim(); o.note=$('fNote').value.trim();
   o.voltage=$('fVolt').value; o.type=segVal('fType'); o.status=segVal('fStatus');
   o.upd=Date.now();
+  if(formPhotoChanged){ o.hasPhoto=!!formPhoto; }
   var isNew=!editId;
   saveItem(o);
+  if(formPhotoChanged){ if(formPhoto) savePhoto(o.id,formPhoto); else delPhoto(o.id); }
   hide('form'); editId=null; pickLL=null; endAdd();
   if(isNew){ profile=profile||{fio:'Бригада'}; profile.added=(profile.added||0)+1; award(20,'ТП добавлена'); }
   else { profile=profile||{fio:'Бригада'}; profile.verified=(profile.verified||0)+1; award(10,'ТП обновлена'); }
@@ -507,6 +532,60 @@ function endLine(){ lineMode=false; $('hintL').style.display='none'; $('lineBar'
 function finishLine(){ if(linePts.length<2){alert('Поставьте минимум 2 точки линии');return;} $('lepCoord').textContent='Точек на линии: '+linePts.length; $('lName').value=''; $('lNote').value=''; show('lepForm'); }
 function saveLepForm(){ var o={id:newLepId(),name:$('lName').value.trim(),voltage:$('lVolt').value,note:$('lNote').value.trim(),pts:linePts.slice(),by:uid,byName:(profile&&(profile.brigade||profile.fio))||'бригада',ts:Date.now()}; saveLep(o); hide('lepForm'); endLine(); profile=profile||{fio:'Бригада'}; profile.lep=(profile.lep||0)+1; award(25,'ЛЭП добавлена'); }
 
+/* ---- Фото объекта (отдельная коллекция, грузится по запросу) ---- */
+var LSP={ key:'tp_taraz_photo_v1',
+  all:function(){try{return JSON.parse(localStorage.getItem(this.key)||'{}')}catch(e){return{}}},
+  get:function(id){return this.all()[id]||null},
+  put:function(id,d){var a=this.all();a[id]=d;try{localStorage.setItem(this.key,JSON.stringify(a))}catch(e){alert('Фото не поместилось в память устройства')}},
+  del:function(id){var a=this.all();delete a[id];localStorage.setItem(this.key,JSON.stringify(a))}
+};
+function savePhoto(id,dataURL){ if(online&&db&&canWrite){ db.collection('tpphoto').doc(id).set({img:dataURL,ts:Date.now()}).catch(function(e){alert('Фото не сохранено: '+(e&&e.message||e))}); } else { LSP.put(id,dataURL); } }
+function delPhoto(id){ if(online&&db&&canWrite){ db.collection('tpphoto').doc(id).delete().catch(function(){}); } else { LSP.del(id); } }
+function loadPhoto(id,cb){ if(online&&db){ db.collection('tpphoto').doc(id).get().then(function(s){ cb(s.exists&&s.data()?(s.data().img||null):null); }).catch(function(){cb(null)}); } else { cb(LSP.get(id)); } }
+function resizeImage(file,maxPx,quality,cb){
+  try{
+    var img=new Image(), url=URL.createObjectURL(file);
+    img.onload=function(){ var w=img.width,h=img.height,s=Math.min(1,maxPx/Math.max(w,h));
+      var cw=Math.round(w*s),ch=Math.round(h*s), c=document.createElement('canvas'); c.width=cw;c.height=ch;
+      c.getContext('2d').drawImage(img,0,0,cw,ch); URL.revokeObjectURL(url);
+      try{ cb(c.toDataURL('image/jpeg',quality)); }catch(e){ cb(null); } };
+    img.onerror=function(){ URL.revokeObjectURL(url); cb(null); };
+    img.src=url;
+  }catch(e){ cb(null); }
+}
+function showFormPhoto(d){ var t=$('fPhotoThumb'); if(d){ $('fPhotoImg').src=d; t.classList.add('on'); } else { $('fPhotoImg').removeAttribute('src'); t.classList.remove('on'); } }
+
+/* ---- Экспорт (CSV для Excel, GeoJSON для ArcGIS/QGIS) ---- */
+function dstamp(){ var d=new Date(); function p(n){return (n<10?'0':'')+n} return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'_'+p(d.getHours())+p(d.getMinutes()); }
+function download(name,text,mime){
+  try{ var blob=new Blob([text],{type:(mime||'text/plain')+';charset=utf-8'}); var url=URL.createObjectURL(blob);
+    var a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click();
+    setTimeout(function(){ try{document.body.removeChild(a);URL.revokeObjectURL(url)}catch(e){} },1500);
+  }catch(e){ alert('Экспорт не удался: '+(e&&e.message||e)); }
+}
+function csvCell(v){ v=(v==null?'':String(v)); if(/[";\n]/.test(v))v='"'+v.replace(/"/g,'""')+'"'; return v; }
+function exportCsv(){
+  var head=['Номер','Название','Тип','Напряжение','Состояние','Адрес','Примечание','Широта','Долгота','Фото','Кто','Дата'];
+  var rows=[head];
+  Object.keys(items).forEach(function(id){ var t=items[id]; if(!t||typeof t.lat!=='number')return;
+    rows.push([t.no||'',t.name||'',t.type||'',t.voltage||'',t.status||'',t.addr||'',t.note||'',t.lat,t.lon,(t.hasPhoto?'есть':''),t.byName||'',t.ts?new Date(t.ts).toLocaleDateString('ru-RU'):'']);
+  });
+  if(rows.length<2){ alert('Нет объектов для экспорта'); return; }
+  var csv='﻿'+rows.map(function(r){return r.map(csvCell).join(';')}).join('\r\n');
+  download('TGES_TP_'+dstamp()+'.csv',csv,'text/csv');
+}
+function exportGeo(){
+  var fc={type:'FeatureCollection',features:[]};
+  Object.keys(items).forEach(function(id){ var t=items[id]; if(!t||typeof t.lat!=='number')return;
+    fc.features.push({type:'Feature',geometry:{type:'Point',coordinates:[t.lon,t.lat]},properties:{id:id,no:t.no||'',type:t.type||'',voltage:t.voltage||'',status:t.status||'',addr:t.addr||'',note:t.note||'',hasPhoto:!!t.hasPhoto,by:t.byName||''}});
+  });
+  Object.keys(lepItems).forEach(function(id){ var o=lepItems[id]; if(!o||!o.pts||o.pts.length<2)return;
+    fc.features.push({type:'Feature',geometry:{type:'LineString',coordinates:o.pts.map(function(p){return [p[1],p[0]]})},properties:{id:id,name:o.name||'',voltage:o.voltage||'',kind:'ЛЭП',note:o.note||'',by:o.byName||''}});
+  });
+  if(!fc.features.length){ alert('Нет объектов для экспорта'); return; }
+  download('TGES_set_'+dstamp()+'.geojson',JSON.stringify(fc),'application/geo+json');
+}
+
 /* ---- геймификация ---- */
 var LVL=[[0,'Новичок'],[100,'Обходчик'],[250,'Монтёр'],[450,'Бригадир'],[700,'Мастер'],[1000,'Эксперт'],[1500,'Легенда']];
 function levelOf(xp){ var i=0; for(var k=0;k<LVL.length;k++){ if(xp>=LVL[k][0])i=k; } var next=LVL[i+1]?LVL[i+1][0]:LVL[i][0]+600; return {lvl:i+1,name:LVL[i][1],cur:LVL[i][0],next:next}; }
@@ -565,6 +644,10 @@ $('lineCancel').onclick=endLine;
 $('lineUndo').onclick=function(){ linePts.pop(); drawTemp(); };
 $('lepX').onclick=function(){ hide('lepForm'); };
 $('lSave').onclick=saveLepForm;
+$('fPhoto').onchange=function(e){ var f=e.target.files&&e.target.files[0]; if(!f)return; resizeImage(f,1000,0.5,function(d){ if(!d){alert('Не удалось обработать фото');return;} formPhoto=d; formPhotoChanged=true; showFormPhoto(d); }); };
+$('fPhotoRm').onclick=function(){ formPhoto=null; formPhotoChanged=true; showFormPhoto(null); try{$('fPhoto').value=''}catch(e){} };
+$('expCsv').onclick=exportCsv;
+$('expGeo').onclick=exportGeo;
 $('gameBtn').onclick=openGame;
 $('gameX').onclick=function(){hide('game')};
 $('locBtn').onclick=function(){locate(false)};
