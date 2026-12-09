@@ -201,9 +201,22 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
 <script>
 (function(){
 "use strict";
+
+/* ====== ОБЩАЯ БАЗА (Firebase Firestore) — вставь сюда ключи из консоли Firebase ====== */
+var FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAvNsejNd4MhsyM2UDNi_W1JrOopqNpg34",
+  authDomain: "energy-taraz.firebaseapp.com",
+  projectId: "energy-taraz",
+  storageBucket: "energy-taraz.firebasestorage.app",
+  messagingSenderId: "551545871443",
+  appId: "1:551545871443:web:9eefdbd1069b4d1b3a7aa6"
+};
+/* =================================================================================== */
 var $=function(id){return document.getElementById(id)};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
 if(typeof L==='undefined'){ var gl=$('gateLoad'),gf=$('gateForm'),g=$('gate'); if(gf)gf.hidden=true; if(gl){gl.hidden=false;gl.innerHTML='<p class="sub">Не удалось загрузить карту (библиотека Leaflet не загрузилась). Нужен интернет — откройте приложение онлайн.</p>';} if(g)g.classList.add('on'); return; }
@@ -400,7 +413,8 @@ function toggleLep(){
 var LVL=[[0,'Новичок'],[100,'Обходчик'],[250,'Монтёр'],[450,'Бригадир'],[700,'Мастер'],[1000,'Эксперт'],[1500,'Легенда']];
 function levelOf(xp){ var i=0; for(var k=0;k<LVL.length;k++){ if(xp>=LVL[k][0])i=k; } var next=LVL[i+1]?LVL[i+1][0]:LVL[i][0]+600; return {lvl:i+1,name:LVL[i][1],cur:LVL[i][0],next:next}; }
 function gstate(){ return {xp:(profile&&profile.xp)||0, added:(profile&&profile.added)||0, verified:(profile&&profile.verified)||0}; }
-function persistProfile(){ if(online&&db&&uid&&uid!=='guest'&&canWrite){ db.doc('data/users/'+uid+'/profile').set(profile).catch(function(){}); } else { LS.setProf(profile); } }
+function persistProfile(){ LS.setProf(profile); }
+function devId(){ var k='tp_devid'; var v=localStorage.getItem(k); if(!v){ v='dev_'+Math.random().toString(36).slice(2,10)+Date.now().toString(36); localStorage.setItem(k,v); } return v; }
 function pushBoard(){ if(online&&db&&uid&&uid!=='guest'&&canWrite){ db.doc('board/'+uid).set({name:(profile.fio)||'Бригада',brigade:profile.brigade||'',xp:profile.xp||0,added:profile.added||0,ts:Date.now()}).catch(function(){}); } }
 function toast(t){ var e=document.createElement('div'); e.className='toast'; e.textContent=t; document.body.appendChild(e); setTimeout(function(){e.classList.add('show')},10); setTimeout(function(){e.classList.remove('show'); setTimeout(function(){try{e.remove()}catch(x){}},320);},2200); }
 function award(n,msg){ if(!profile)profile={fio:'Бригада'}; profile.xp=(profile.xp||0)+n; persistProfile(); pushBoard(); updateMe(); toast('+'+n+' XP · '+msg); if($('game').classList.contains('on'))renderGame(); }
@@ -469,8 +483,8 @@ function doRegister(){
   var fio=$('rFio').value.trim();
   if(!fio){ $('gErr').style.display='block'; $('gErr').textContent='Укажите ФИО'; return; }
   profile={fio:fio,brigade:$('rBr').value.trim(),phone:$('rPh').value.trim(),role:role.reg,ts:Date.now()};
-  if(online&&db&&canWrite&&uid&&uid!=='guest'){ db.doc('data/users/'+uid+'/profile').set(profile).catch(function(){}); }
-  else { LS.setProf(profile); }
+  LS.setProf(profile);
+  pushBoard();
   hide('gate'); updateMe();
 }
 $('rSave').onclick=doRegister;
@@ -483,30 +497,45 @@ function localMode(reason){
   updateMe(); fitDone=false; render();
 }
 
+uid = devId();
 loadLocal(); enterApp();   // карта + подстанции сразу
 
-(async function(){
-  var use=(window.claude&&window.claude.use)?window.claude.use:null;
-  if(!use){ localMode('Локальная версия: данные на этом устройстве. Общая база — в версии по ссылке.'); return; }
-  var done=false;
-  var fb=setTimeout(function(){ if(done)return; done=true; localMode('База не ответила — показаны встроенные подстанции (локальный режим).'); },9000);
-  try{ try{ user=await use('user'); }catch(e){ user=null; } db=await use('db'); }catch(e){ db=null; }
-  if(done)return; done=true; clearTimeout(fb);
-  if(!db){ localMode('Общая база недоступна в этом окне — локальный режим. Для общей базы откройте приложение по ссылке/из карточки.'); return; }
-  online=true;
-  try{ uid = user ? await user.id() : null; }catch(e){ uid=null; }
-  try{ var cw = user ? await user.can('data.write') : null; canWrite = (cw!==false); }catch(e){ canWrite=true; }
-  try{ user && (user._admin = await user.canEdit()); }catch(e){}
-  if(!uid){ uid='guest'; canWrite=false; }
+(function(){
+  var ready=false;
+  try{
+    if (window.firebase && FIREBASE_CONFIG && FIREBASE_CONFIG.projectId && FIREBASE_CONFIG.projectId.indexOf('ВСТАВЬ')!==0){
+      firebase.initializeApp(FIREBASE_CONFIG);
+      db = firebase.firestore();
+      ready = true;
+    }
+  }catch(e){ db=null; ready=false; }
+
+  profile = LS.prof();
+
+  if(!ready){
+    // база не настроена → локальный режим (встроенные 11 подстанций, данные на устройстве)
+    localMode('Локальный режим: общая база (Firebase) ещё не подключена. Данные на этом устройстве.');
+    updateMe();
+    return;
+  }
+
+  online = true; canWrite = true; uid = devId();
+
+  // если общая база пустая — залить встроенные подстанции (без дублей, фикс. id)
+  try{
+    db.collection('tp').limit(1).get().then(function(s){
+      if(s.empty){ SEED.forEach(function(o){ db.collection('tp').doc(o.id).set(o).catch(function(){}); }); }
+    }).catch(function(){});
+  }catch(e){}
+
+  // общая база в реальном времени
   db.collection('tp').onSnapshot(function(snap){
     var ni={};
-    snap.docs.forEach(function(d){ var o=d.data(); if(o){ o.id=d.id; ni[d.id]=o; } });
-    if(snap.docs.length){ items=ni; }   // показываем общую базу, когда она есть
+    snap.forEach(function(d){ var o=d.data(); if(o){ o.id=d.id; ni[d.id]=o; } });
+    if(snap.size){ items=ni; }
     fitDone=false; render();
-  },function(err){});
-  if(uid&&uid!=='guest'&&canWrite){
-    try{ var ps=await db.doc('data/users/'+uid+'/profile').get(); if(ps.exists&&ps.data()){ profile=ps.data(); } }catch(e){}
-  } else { canWrite=false; }
+  }, function(){});
+
   updateMe();
 })();
 })();
