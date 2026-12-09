@@ -81,11 +81,21 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 .brow b{font-size:14px}.brow .ls{font-size:12px;color:var(--mut)}.brow .xp{font-weight:700;color:var(--ac)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translate(-50%,20px);z-index:1000;background:var(--ac);color:#05271c;font-weight:800;font-size:14px;padding:10px 18px;border-radius:30px;box-shadow:0 8px 24px #0009;opacity:0;transition:.3s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.fab.addlep{height:44px;padding:0 16px;background:var(--ac2);color:#04222e;font-size:14px;font-weight:700}
+.linebar{position:absolute;left:50%;bottom:calc(74px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:700;display:none;gap:8px}
+.linebar button{background:#151c23f2;border:1px solid var(--br);color:var(--tx);border-radius:30px;height:40px;padding:0 14px;font-size:13px;font-weight:700;cursor:pointer}
+.linebar #lineDone{background:var(--ac2);color:#04222e;border-color:var(--ac2)}
+.tpmk{background:none !important;border:0 !important}
+.tpmk svg{display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.5))}
+.legend .lh{color:var(--tx);font-weight:700;margin:7px 0 3px}
+.legend svg{vertical-align:-2px;margin-right:4px}
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div class="hint" id="hint">Нажмите на карте, где стоит ТП</div>
+<div class="hint" id="hintL" style="background:#0ea5e9;color:#04222e">Нажимайте точки линии ЛЭП, затем «Готово»</div>
+<div class="linebar" id="lineBar"><button id="lineUndo">↶ точка</button><button id="lineDone">Готово</button><button id="lineCancel">Отмена</button></div>
 
 <div class="top">
   <div class="logo"><svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div>
@@ -99,15 +109,25 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
   <div><i style="background:#f2b33d"></i>нужен осмотр</div>
   <div><i style="background:#ef4444"></i>отключена/авария</div>
   <div><i style="background:#0ea5e9"></i>новая</div>
+  <div class="lh">Тип объекта</div>
+  <div><svg width="14" height="14" viewBox="0 0 22 22"><circle cx="11" cy="11" r="7.5" fill="#9aa6b2" stroke="#0b1016" stroke-width="2.5"/></svg>ТП</div>
+  <div><svg width="14" height="14" viewBox="0 0 22 22"><rect x="4" y="4" width="14" height="14" rx="2" fill="#9aa6b2" stroke="#0b1016" stroke-width="2.5"/></svg>КТП</div>
+  <div><svg width="14" height="14" viewBox="0 0 22 22"><rect x="5" y="5" width="12" height="12" fill="#9aa6b2" stroke="#0b1016" stroke-width="2.5" transform="rotate(45 11 11)"/></svg>РП</div>
+  <div><svg width="14" height="14" viewBox="0 0 22 22"><path d="M11 3 L19 18 L3 18 Z" fill="#9aa6b2" stroke="#0b1016" stroke-width="2.5" stroke-linejoin="round"/></svg>ПС</div>
+  <div><svg width="14" height="14" viewBox="0 0 22 22"><path d="M11 2 l2.6 5.6 6.1 .5 -4.6 4 1.4 6 -5.5 -3.3 -5.5 3.3 1.4 -6 -4.6 -4 6.1 -.5 z" fill="#9aa6b2" stroke="#0b1016" stroke-width="1.4" stroke-linejoin="round"/></svg>Станция</div>
+  <div class="lh">ЛЭП</div>
+  <div><svg width="14" height="10" viewBox="0 0 22 10"><line x1="1" y1="5" x2="21" y2="5" stroke="#a855f7" stroke-width="3"/></svg>линия 10/6 кВ</div>
 </div>
 
 <div class="chipbar" id="chipbar" hidden>
   <button id="listBtn">☰ Список</button>
-  <button id="lepBtn">⚡ ЛЭП</button>
+  <button id="lepBtn">⚡ Опоры</button>
+  <button id="satBtn">🛰 Спутник</button>
 </div>
 <div class="fabs" id="fabs" hidden>
   <button class="fab ic" id="gameBtn" title="Достижения">🏆</button>
   <button class="fab ic" id="locBtn" title="Моё местоположение">📍</button>
+  <button class="fab addlep" id="addLepBtn">⚡ Добавить ЛЭП</button>
   <button class="fab add" id="addBtn"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Добавить ТП</button>
 </div>
 
@@ -167,6 +187,23 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
   </div>
 </div>
 
+<!-- Add LEP (power line) sheet -->
+<div class="ov" id="lepForm">
+  <div class="sheet">
+    <button class="gidx" id="lepX">×</button>
+    <h2>Новая ЛЭП</h2>
+    <p class="sub" id="lepCoord">—</p>
+    <div class="row2">
+      <div class="fld"><label>Название / диспетчерский №</label><input id="lName" placeholder="ВЛ-10 Ф-3"></div>
+      <div class="fld"><label>Напряжение</label>
+        <select id="lVolt"><option>10 кВ</option><option>6 кВ</option><option>0,4 кВ</option><option>35 кВ</option><option>110 кВ</option></select>
+      </div>
+    </div>
+    <div class="fld"><label>Примечание</label><textarea id="lNote" placeholder="Марка провода, опоры, замечания"></textarea></div>
+    <button class="bbtn" id="lSave">Сохранить ЛЭП</button>
+  </div>
+</div>
+
 <!-- Gamification sheet -->
 <div class="ov" id="game">
   <div class="sheet">
@@ -223,6 +260,20 @@ if(typeof L==='undefined'){ var gl=$('gateLoad'),gf=$('gateForm'),g=$('gate'); i
 var TARAZ=[42.9000,71.3833];
 var COL={'в работе':'#10b981','нужен осмотр':'#f2b33d','отключена':'#ef4444','новая':'#0ea5e9'};
 var colorFor=function(t){return COL[t&&t.status]||COL[t]||'#0ea5e9'};
+/* разные символы по типу объекта; цвет = состояние */
+function svgMark(type,color){
+  var o='#0b1016', inner;
+  switch(type){
+    case 'КТП': inner='<rect x="4" y="4" width="14" height="14" rx="2" fill="'+color+'" stroke="'+o+'" stroke-width="2.5"/>'; break;
+    case 'РП': inner='<rect x="5" y="5" width="12" height="12" fill="'+color+'" stroke="'+o+'" stroke-width="2.5" transform="rotate(45 11 11)"/>'; break;
+    case 'ПС': inner='<path d="M11 3 L19 18 L3 18 Z" fill="'+color+'" stroke="'+o+'" stroke-width="2.5" stroke-linejoin="round"/>'; break;
+    case 'Станция': inner='<path d="M11 2 l2.6 5.6 6.1 .5 -4.6 4 1.4 6 -5.5 -3.3 -5.5 3.3 1.4 -6 -4.6 -4 6.1 -.5 z" fill="'+color+'" stroke="'+o+'" stroke-width="1.4" stroke-linejoin="round"/>'; break;
+    default: inner='<circle cx="11" cy="11" r="7.5" fill="'+color+'" stroke="'+o+'" stroke-width="2.5"/>';
+  }
+  return '<svg width="22" height="22" viewBox="0 0 22 22">'+inner+'</svg>';
+}
+function iconFor(t){ return L.divIcon({html:svgMark(t.type,colorFor(t)),className:'tpmk',iconSize:[22,22],iconAnchor:[11,11]}); }
+function voltColor(v){ v=v||''; if(v.indexOf('110')>=0)return '#f97316'; if(v.indexOf('35')>=0)return '#eab308'; if(v.indexOf('0,4')>=0||v.indexOf('0.4')>=0)return '#38bdf8'; return '#a855f7'; }
 
 /* Встроенные подстанции из OpenStreetMap (ODbL) — видны и офлайн; онлайн берутся из общей базы */
 var SEED=[
@@ -250,11 +301,21 @@ var tileFails=0;
 baseTiles.on('tileerror',function(){ tileFails++; if(tileFails===8){ map.removeLayer(baseTiles);
   L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri'}).addTo(map); } });
 
+/* спутниковая подложка (Esri World Imagery) + подписи */
+var satTiles=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'© Esri, Maxar, Earthstar Geographics'});
+var labelTiles=L.tileLayer('https://{s}.basemap.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png',{maxZoom:20,subdomains:'abcd'});
+function toggleSat(){
+  satOn=!satOn;
+  if(satOn){ if(map.hasLayer(baseTiles))map.removeLayer(baseTiles); satTiles.addTo(map); labelTiles.addTo(map); $('satBtn').classList.add('on'); }
+  else { if(map.hasLayer(satTiles))map.removeLayer(satTiles); if(map.hasLayer(labelTiles))map.removeLayer(labelTiles); baseTiles.addTo(map); $('satBtn').classList.remove('on'); }
+}
+
 /* ---- state ---- */
 var db=null,user=null,uid=null,online=false,canWrite=true,profile=null;
 var items={}, markers={}, addMode=false, editId=null, pickLL=null, inApp=false, fitDone=false;
 var role={reg:'Бригадир'};
 var pend={type:'ТП',status:'в работе'};
+var lineMode=false, linePts=[], tempLine=null, lepItems={}, lepMarkers={}, satOn=false;
 
 /* ---- storage abstraction (online db  OR  localStorage fallback) ---- */
 var LS={
@@ -279,7 +340,7 @@ function deleteItem(id){
   if(online&&db&&canWrite){ db.collection('tp').doc(id).delete().catch(function(e){alert('Не удалено: '+(e&&e.message||e))}); }
   else { LS.del(id); }
 }
-function loadLocal(){ items={}; SEED.forEach(function(o){items[o.id]=o}); var a=LS.all(); Object.keys(a).forEach(function(id){items[id]=a[id]}); }
+function loadLocal(){ items={}; SEED.forEach(function(o){items[o.id]=o}); var a=LS.all(); Object.keys(a).forEach(function(id){items[id]=a[id]}); lepItems=LSL.all(); if(typeof renderLep==='function')renderLep(); }
 
 /* ---- render markers ---- */
 function render(){
@@ -291,10 +352,10 @@ function render(){
     var t=data[id]; if(!t||typeof t.lat!=='number')return; n++;
     var m=markers[id];
     if(!m){
-      m=L.circleMarker([t.lat,t.lon],{radius:9,weight:2.5,color:'#0b1016',fillColor:colorFor(t),fillOpacity:.95});
+      m=L.marker([t.lat,t.lon],{icon:iconFor(t)});
       m.addTo(map); m.on('click',function(){openPopup(id)}); markers[id]=m;
-      m.bindTooltip(String(t.no||t.type||'ТП'),{direction:'top',offset:[0,-8],className:'tp-tt'});
-    } else { m.setLatLng([t.lat,t.lon]); m.setStyle({fillColor:colorFor(t)}); m.setTooltipContent(String(t.no||t.type||'ТП')); }
+      m.bindTooltip(String(t.no||t.type||'ТП'),{direction:'top',offset:[0,-12],className:'tp-tt'});
+    } else { m.setLatLng([t.lat,t.lon]); m.setIcon(iconFor(t)); m.setTooltipContent(String(t.no||t.type||'ТП')); }
   });
   $('cnt').textContent=n;
   var ls=$('listSub'); if(ls) ls.textContent='Всего ТП: '+n;
@@ -366,7 +427,10 @@ function startAdd(){
   addMode=true; $('hint').style.display='block'; map.getContainer().style.cursor='crosshair';
 }
 function endAdd(){ addMode=false; $('hint').style.display='none'; map.getContainer().style.cursor=''; }
-map.on('click',function(e){ if(!addMode)return; pickLL=[e.latlng.lat,e.latlng.lng]; endAdd(); openForm(null); });
+map.on('click',function(e){
+  if(lineMode){ linePts.push([e.latlng.lat,e.latlng.lng]); drawTemp(); return; }
+  if(!addMode)return; pickLL=[e.latlng.lat,e.latlng.lng]; endAdd(); openForm(null);
+});
 
 /* ---- geolocation ---- */
 function locate(addHere){
@@ -408,6 +472,40 @@ function toggleLep(){
   }
   lepLayer.addTo(map); $('lepBtn').classList.add('on');
 }
+
+/* ---- ЛЭП: добавление линий (общая база) ---- */
+var LSL={ key:'tp_taraz_lep_v1',
+  all:function(){try{return JSON.parse(localStorage.getItem(this.key)||'{}')}catch(e){return{}}},
+  put:function(id,o){var a=this.all();a[id]=o;localStorage.setItem(this.key,JSON.stringify(a))},
+  del:function(id){var a=this.all();delete a[id];localStorage.setItem(this.key,JSON.stringify(a))}
+};
+function newLepId(){return 'lep_'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
+function saveLep(o){ lepItems[o.id]=o; renderLep(); if(online&&db&&canWrite){ db.collection('lep').doc(o.id).set(o).catch(function(e){alert('ЛЭП не сохранена: '+(e&&e.message||e))}); } else { LSL.put(o.id,o); } }
+function deleteLep(id){ delete lepItems[id]; renderLep(); if(online&&db&&canWrite){ db.collection('lep').doc(id).delete().catch(function(){}); } else { LSL.del(id); } }
+function renderLep(){
+  var data=lepItems;
+  Object.keys(lepMarkers).forEach(function(id){ if(!data[id]){ map.removeLayer(lepMarkers[id]); delete lepMarkers[id]; } });
+  Object.keys(data).forEach(function(id){ var o=data[id]; if(!o||!o.pts||o.pts.length<2)return;
+    var m=lepMarkers[id];
+    if(!m){ m=L.polyline(o.pts,{color:voltColor(o.voltage),weight:4,opacity:.9}); m.addTo(map);
+      m.on('click',function(){ openLepPopup(id); }); lepMarkers[id]=m;
+    } else { m.setLatLngs(o.pts); m.setStyle({color:voltColor(o.voltage)}); }
+  });
+}
+function openLepPopup(id){ var o=lepItems[id]; if(!o)return; var mid=o.pts[Math.floor(o.pts.length/2)];
+  var mine=canWrite&&(o.by===uid);
+  var h='<div class="pop"><b>'+esc(o.name||'ЛЭП')+'</b><div class="pr">Линия · '+esc(o.voltage||'')+'</div>'+(o.note?'<div class="pr">'+esc(o.note)+'</div>':'')+'<div class="pr" style="color:#667">'+esc(o.byName||'')+'</div>'+(mine?'<div class="pa"><button class="del" data-dll="'+id+'">Удалить линию</button></div>':'')+'</div>';
+  L.popup().setLatLng(mid).setContent(h).openOn(map);
+  setTimeout(function(){var c=document.querySelector('.leaflet-popup-content'); if(!c)return; var d=c.querySelector('[data-dll]'); if(d)d.onclick=function(){if(confirm('Удалить линию?')){deleteLep(id);map.closePopup();}};},30);
+}
+function startLine(){ if(!canWrite){alert('Режим просмотра — добавление недоступно');return;} if(!profile||!profile.fio){openRegister();return;}
+  endAdd(); lineMode=true; linePts=[]; if(tempLine){map.removeLayer(tempLine);tempLine=null;}
+  $('hintL').style.display='block'; $('lineBar').style.display='flex'; map.getContainer().style.cursor='crosshair';
+}
+function drawTemp(){ if(tempLine){map.removeLayer(tempLine);tempLine=null;} if(linePts.length){ tempLine=L.polyline(linePts,{color:'#0ea5e9',weight:4,dashArray:'6,7',opacity:.95}).addTo(map); } }
+function endLine(){ lineMode=false; $('hintL').style.display='none'; $('lineBar').style.display='none'; map.getContainer().style.cursor=''; if(tempLine){map.removeLayer(tempLine);tempLine=null;} linePts=[]; }
+function finishLine(){ if(linePts.length<2){alert('Поставьте минимум 2 точки линии');return;} $('lepCoord').textContent='Точек на линии: '+linePts.length; $('lName').value=''; $('lNote').value=''; show('lepForm'); }
+function saveLepForm(){ var o={id:newLepId(),name:$('lName').value.trim(),voltage:$('lVolt').value,note:$('lNote').value.trim(),pts:linePts.slice(),by:uid,byName:(profile&&(profile.brigade||profile.fio))||'бригада',ts:Date.now()}; saveLep(o); hide('lepForm'); endLine(); profile=profile||{fio:'Бригада'}; profile.lep=(profile.lep||0)+1; award(25,'ЛЭП добавлена'); }
 
 /* ---- геймификация ---- */
 var LVL=[[0,'Новичок'],[100,'Обходчик'],[250,'Монтёр'],[450,'Бригадир'],[700,'Мастер'],[1000,'Эксперт'],[1500,'Легенда']];
@@ -460,6 +558,13 @@ function banner(t){ var b=$('banner'); b.textContent=t; b.style.display='block';
 /* ---- bindings ---- */
 $('addBtn').onclick=startAdd;
 $('lepBtn').onclick=toggleLep;
+$('satBtn').onclick=toggleSat;
+$('addLepBtn').onclick=startLine;
+$('lineDone').onclick=finishLine;
+$('lineCancel').onclick=endLine;
+$('lineUndo').onclick=function(){ linePts.pop(); drawTemp(); };
+$('lepX').onclick=function(){ hide('lepForm'); };
+$('lSave').onclick=saveLepForm;
 $('gameBtn').onclick=openGame;
 $('gameX').onclick=function(){hide('game')};
 $('locBtn').onclick=function(){locate(false)};
@@ -534,6 +639,12 @@ loadLocal(); enterApp();   // карта + подстанции сразу
     snap.forEach(function(d){ var o=d.data(); if(o){ o.id=d.id; ni[d.id]=o; } });
     if(snap.size){ items=ni; }
     fitDone=false; render();
+  }, function(){});
+
+  // общая база ЛЭП в реальном времени
+  db.collection('lep').onSnapshot(function(snap){
+    var nl={}; snap.forEach(function(d){ var o=d.data(); if(o){ o.id=d.id; nl[d.id]=o; } });
+    lepItems=nl; renderLep();
   }, function(){});
 
   updateMe();
